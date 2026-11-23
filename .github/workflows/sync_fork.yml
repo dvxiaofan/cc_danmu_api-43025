@@ -7,6 +7,11 @@ on:
     schedule:
         - cron: "23 18 * * *"  # 每天 02:23（北京）同步上游
     workflow_dispatch:
+        inputs:
+            deploy:
+                description: "同步成功后是否部署到 Cloudflare Workers（勾选才会改动线上）"
+                type: boolean
+                default: false
 
 concurrency:
     group: fork-sync-deploy
@@ -30,7 +35,7 @@ jobs:
 
             - name: Sync code from upstream
               run: |
-                  set -e
+                  set -euo pipefail
                   git config user.name  "github-actions[bot]"
                   git config user.email "github-actions[bot]@users.noreply.github.com"
                   git remote add upstream https://github.com/huangxd-/danmu_api.git || true
@@ -42,7 +47,36 @@ jobs:
                       ':(exclude)docs' \
                       ':(exclude)AGENTS.md' \
                       ':(exclude)CLAUDE.md' \
-                      ':(exclude).gitignore'
+                      ':(exclude).gitignore' \
+                      ':(exclude).env.example' \
+                      ':(exclude)config.yaml.example'
+
+                  # ⚠️ git checkout <tree> -- . 只覆盖不删除：上游删掉的文件会残留在本仓库。
+                  # 残留的旧测试会和上游新版测试同时跑，直接导致 CI 变红。
+                  # 实例：上游把 danmu_api/worker.test.js 的缓存用例迁到
+                  # tests/configs/cache-persistence.test.js 后，旧文件仍在，
+                  # 旧断言期望 6 个 key、新实现写 7 个 → "7 !== 6"。
+                  # 所以这里显式清理「上游已不存在」的文件。
+                  git ls-tree -r --name-only upstream/main | LC_ALL=C sort > /tmp/upstream_files.txt
+                  git ls-files | LC_ALL=C sort > /tmp/local_files.txt
+                  comm -23 /tmp/local_files.txt /tmp/upstream_files.txt > /tmp/fork_only_files.txt
+                  if [ -s /tmp/fork_only_files.txt ]; then
+                      while IFS= read -r f; do
+                          [ -z "$f" ] && continue
+                          case "$f" in
+                              docs/*|.github/workflows/*|AGENTS.md|CLAUDE.md|.gitignore|.env.example|config.yaml.example)
+                                  echo "保留 fork 独有: $f"
+                                  ;;
+                              *)
+                                  git rm -q -f "$f"
+                                  echo "删除上游已移除: $f"
+                                  ;;
+                          esac
+                      done < /tmp/fork_only_files.txt
+                  else
+                      echo "无需清理：仓库无上游已移除的文件"
+                  fi
+
                   echo "已同步上游，变更文件："
                   git diff --cached --name-only | head -50
 
@@ -74,7 +108,10 @@ jobs:
                       echo "同步完成"
                   fi
 
+            # ⚠️ 默认不部署：定时任务只做同步 + 测试 + build 校验，线上版本保持不变。
+            # 需要上线时手动 Run workflow 并勾选 deploy 输入框。
             - name: Deploy to Cloudflare Workers
+              if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
               env:
                   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
               run: |
