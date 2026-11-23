@@ -18,8 +18,9 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 20
         env:
-            # Account ID 不是密钥，可用仓库变量覆盖
-            CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'd14679d2b5b531363046bfd538abc363' }}
+            # Account ID 不是密钥，但公开仓里不该出现字面量。
+            # 仓库变量 CLOUDFLARE_ACCOUNT_ID 已配好（vars > CLOUDFLARE_ACCOUNT_ID），这里只读它。
+            CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         steps:
             - name: Checkout target repo
               uses: actions/checkout@v4

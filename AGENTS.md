@@ -82,7 +82,9 @@ Fork     https://github.com/dvxiaofan/cc_danmu_api-43025
 ## 部署凭据与 workflow
 
 - GitHub Actions 只使用仓库 Secret `CLOUDFLARE_API_TOKEN`（部署用，值不要写进文档）。
-- `CLOUDFLARE_ACCOUNT_ID` 在 workflow 中有默认值，可用仓库变量覆盖；当前没有额外仓库变量。
+- `CLOUDFLARE_ACCOUNT_ID` 从仓库变量读（`vars.CLOUDFLARE_ACCOUNT_ID`，2026-11-23 已设置）。
+  之前它在 `sync_fork.yml` 里是字面量 fallback，因为这是**公开仓**（账号 ID 不是密钥，但不该出现在公开代码里），
+  已改为只读仓库变量；仓库变量在 GitHub 侧加密保存，公开仓里不再有明文。
 - `sync_fork.yml` 是唯一负责 Cloudflare 部署的 workflow；`docker-image.yml` 的失败不影响本服务。
 
 ## 别犯的错
