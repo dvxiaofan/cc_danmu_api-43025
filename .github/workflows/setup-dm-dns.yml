@@ -1,0 +1,46 @@
+name: Setup dm.ccgo.top DNS
+
+# 一次性工具：为 NAS 上的 danmu-api 创建 dm.ccgo.top -> 隧道 的 CNAME 记录
+# 只在手动触发时运行，不改动任何代码
+
+on:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    dns:
+        name: Upsert dm.ccgo.top CNAME
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - name: Upsert record
+              env:
+                  CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+              run: |
+                  set -euo pipefail
+                  if [ -z "${CF_API_TOKEN}" ]; then
+                      echo "::error::CLOUDFLARE_API_TOKEN 未配置"
+                      exit 1
+                  fi
+                  API="https://api.cloudflare.com/client/v4"
+                  ZONE_ID=$(curl -s -H "Authorization: Bearer $CF_API_TOKEN" "$API/zones?name=ccgo.top&per_page=5" | jq -r '.result[0].id // empty')
+                  if [ -z "$ZONE_ID" ]; then
+                      echo "::error::查不到 ccgo.top 的 zone（token 可能缺少 Zone:Read 权限）"
+                      exit 1
+                  fi
+                  echo "zone=$ZONE_ID"
+                  TARGET="763adaee-2916-48e7-bdab-3053eddde2ca.cfargotunnel.com"
+                  EXIST=$(curl -s -H "Authorization: Bearer $CF_API_TOKEN" "$API/zones/$ZONE_ID/dns_records?name=dm.ccgo.top&per_page=50")
+                  echo "existing=$(echo "$EXIST" | jq -c '.result[] | {id,type,content}')"
+                  echo "$EXIST" | jq -r '.result[].id' | while read -r id; do
+                      [ -z "$id" ] && continue
+                      echo "delete $id"
+                      curl -s -X DELETE -H "Authorization: Bearer $CF_API_TOKEN" "$API/zones/$ZONE_ID/dns_records/$id" | jq -c '{success,errors}'
+                  done
+                  RESP=$(curl -s -X POST -H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json" \
+                      "$API/zones/$ZONE_ID/dns_records" \
+                      --data "{\"type\":\"CNAME\",\"name\":\"dm\",\"content\":\"$TARGET\",\"proxied\":true,\"ttl\":1,\"comment\":\"danmu-api on NAS 2026-12-31\"}")
+                  echo "$RESP" | jq -c '{success,errors,result:{name:.result.name,type:.result.type,content:.result.content,proxied:.result.proxied}}'
+                  echo "$RESP" | jq -e '.success == true' >/dev/null || exit 1
